@@ -1,0 +1,68 @@
+name: Build ZX297520V3 U-Boot
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Cross-compile & Package
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-linux-gnueabihf \
+            gcc-arm-linux-gnueabi \
+            u-boot-tools \
+            xz-utils \
+            python3 \
+            make \
+            bc \
+            bison \
+            flex \
+            libssl-dev \
+            device-tree-compiler
+
+      - name: Configure (zx297520v3_defconfig)
+        run: make zx297520v3_defconfig
+
+      - name: Build U-Boot
+        run: make -j$(nproc) CROSS_COMPILE=arm-linux-gnueabihf-
+
+      - name: Verify u-boot.bin
+        run: |
+          test -f u-boot.bin || { echo "ERROR: u-boot.bin not produced"; exit 1; }
+          ls -l u-boot.bin
+          file u-boot.bin
+
+      - name: Package LZMA self-decompressing image
+        run: |
+          cd compress
+          python3 package.py --uboot ../u-boot.bin
+
+      - name: Verify packaged images
+        run: |
+          test -f compress/uboot.uimg       || { echo "ERROR: uboot.uimg missing";   exit 1; }
+          test -f compress/2.uboot          || { echo "ERROR: 2.uboot missing";     exit 1; }
+          test -f compress/2.uboot_192k.bin || { echo "ERROR: 2.uboot_192k.bin missing"; exit 1; }
+          ls -l compress/uboot.uimg compress/2.uboot compress/2.uboot_192k.bin
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zx297520v3-uboot-${{ github.sha }}
+          path: |
+            u-boot.bin
+            compress/uboot.uimg
+            compress/2.uboot
+            compress/2.uboot_192k.bin
+          retention-days: 30
